@@ -16,7 +16,7 @@ function FindingItem({ finding }: { finding: CheckedFinding }) {
     <li className="finding">
       <p className="meta"><span className={`impact ${impact}`}>{IMPACT_WORDS[impact]}</span>, {RELEVANCE_WORDS[relevance]}</p>
       <h3>{title}</h3>
-      <p>{action}</p>
+      <p><span className="meta">Model's advice, not checked:</span> {action}</p>
       <blockquote>{quote}</blockquote>
       {check.ok
         ? (
@@ -70,7 +70,8 @@ export function BriefView({ brief, coverage, range, finished }: Props) {
       <p className="note">
         The model read {coverage.complete} of {coverage.releases} releases in full.{' '}
         {brief.findings.length > 0 && `${verified} of ${brief.findings.length} quotes were found in the release notes and issues it opened. `}
-        A matching quote shows where a finding comes from, not that the model read it right.
+        A matching quote shows where a finding comes from. The titles and the advice are the model's own words and can
+        be wrong, so check them against the project's migration guide.
       </p>
       {coverage.unread.length > 0 && (
         <details>

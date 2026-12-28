@@ -14,6 +14,7 @@ it('carries the source, the coverage and what was not checked', () => {
   const text = markdownOf({});
   expect(text).toContain('> The words of the note\n\nSource: [v2.0.0](https://github.com/a/b)');
   expect(text).toContain('Release notes read in full: 1 of 3.');
+  expect(text).toContain("Model's advice, not checked: Check `x`.");
   expect(text).toContain('- Issues');
 });
 

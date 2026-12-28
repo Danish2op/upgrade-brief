@@ -2,6 +2,8 @@
 
 Give it a public GitHub repository and two versions. Your own AI account reads the release notes in between and says what may break your code. Every finding carries a quote, and the page checks that the quote is really in what the model opened.
 
+**It is a reading aid, not a replacement for a migration guide.** In a real test every quote was right, and some of the model's advice was wrong. See [Test results](#test-results).
+
 It is built on [AI Connect](https://github.com/tensorpass/aiconnect), so the site holds no AI key and pays for no answers: the visitor connects AI Wallet or signs in with OpenRouter.
 
 ![An unfinished draft for a made up package: one quote found, one shown with the passage it was cut from, one not verified](docs/scripted-run.png)
@@ -39,7 +41,9 @@ All settings are optional. Copy `.env.example` to `.env` to use them:
 4. Choose **Write brief**. Each release shows as it is read.
 5. Open a source link and compare the quote.
 
-There is no hosted demo yet.
+There is no hosted demo yet. This is the release list for Express with real GitHub data, before an account is connected:
+
+![Nine Express releases after 4.21.0, up to 5.1.0, with the Connect your AI button below](docs/express-releases.png)
 
 ## How it uses AI Connect
 
@@ -79,7 +83,7 @@ If you stop a run, or the account hits its limit during a repair, the last check
 
 ## What "Quote found" means
 
-It proves where a finding comes from. It does not prove that the model understood it, or that it found everything. When a quote leaves out part of its sentence, the page shows the whole passage, so a dropped "not" is visible. The page also lists the releases that were not read in full.
+It proves where a finding comes from. It does not prove that the model understood it, that its advice is right, or that it found everything. The page labels the advice as not checked. When a quote leaves out part of its sentence, the page shows the whole passage, so a dropped "not" is visible. The page also lists the releases that were not read in full.
 
 ## Test results
 
@@ -90,11 +94,22 @@ On 28 December 2026, on Windows 11 with Node.js 22.17:
 | Unit tests | 172 of 172 pass | AI Connect's conversation loop and MCP client, this server's handler. GitHub and the model are played |
 | Browser tests | 26 of 26 pass (13 on desktop and phone) | The built page and server. GitHub, the wallet and the model are played |
 | Live GitHub check | Pass | GitHub, the server and the quote check. A script stands in for the model |
-| One brief with a free model | Six findings, all six quotes found | Everything. Express 4.22.3 to 5.0.0, on an earlier version of the quote check. Two quotes were compared with GitHub by hand |
+| Real run, Express 4.22.3 to 5.0.0 | Completed. Six of six quotes found, two of them compared with GitHub by hand | Everything, with a free model, on an earlier version of the quote check |
+| Real run, Express 4.21.0 to 5.1.0 | **Completed, but not a quality pass** | Everything, with a free model |
 
 The live check read all 61 Fastify releases from 4.0.0 to 5.0.0 within one run's steps. On the notes of Express and Fastify it also tried the quote check itself: 1,374 of 1,375 copied lines were found, and all 3,819 altered ones (a changed number, a missing word, an added "not") were refused. These are simple edits made by a script, not mistakes of a real model.
 
-A brief over nine releases with a real model was stopped during a repair, so there is no complete real run of a longer range yet.
+### The real run that fell short
+
+In the second real run, the model read 3 of the 9 releases in full. All 7 quotes were found, and the brief still had three faults:
+
+| What the brief did | What is right | Where that is written |
+| --- | --- | --- |
+| Suggested `app.all("/*")` | Express 5 needs a named wildcard, such as `/*splat` | [Migration guide](https://expressjs.com/en/guide/migrating-5.html), not the release notes |
+| Said status codes are limited to 100 to 599 | 100 to 999 | Migration guide, not the release notes |
+| Left out the Node.js 18 minimum | Express 5 needs Node.js 18 or later | The v5.0.0 release notes |
+
+So the quote check did its job and could not catch these: two were advice the model added in its own words, and one was missing. After this run the page began to label advice as not checked. Making the model read more of a range, and reading migration guides, are the next things to improve.
 
 ```bash
 npm run check      # lint, types, unit tests, build
@@ -104,7 +119,8 @@ npm run live       # real GitHub through a running `npm start`
 
 ## Limits
 
-- **How well models do is not measured.** One small real run says little about other models or longer ranges.
+- **A brief can be wrong or incomplete**, as the real run above shows. Two runs with a free model say little about other models.
+- It does not read migration guides, even when the release notes link to one.
 - It reads GitHub releases, not CHANGELOG files. Some projects, Vite among them, only link to a changelog from their releases.
 - It reads the newest 500 releases of a repository, and says when there may be more.
 - A run has 11 steps for reading, with up to 8 calls each. In a very long range, some releases stay unread and are listed.

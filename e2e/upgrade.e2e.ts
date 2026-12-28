@@ -39,6 +39,7 @@ test('from the form to a brief whose quote is matched and linked', async ({ page
   await expect(page.getByRole('heading', { name: finding.title })).toBeVisible();
   await expect(page.getByText('The model read 2 of 2 releases in full. 1 of 1 quotes were found in the release notes and issues it opened.'))
     .toBeVisible();
+  await expect(page.getByText(`Model's advice, not checked: ${finding.action}`)).toBeVisible();
   await expect(page.locator('.finding').getByRole('link', { name: 'v2.0.0' }))
     .toHaveAttribute('href', 'https://github.com/acme/parser/releases/tag/v2.0.0');
   await accessible(page);

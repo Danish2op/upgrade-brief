@@ -45,7 +45,7 @@ export function briefMarkdown(brief: CheckedBrief, range: ReleaseRange, coverage
   const findings = brief.findings.map(({ title, impact, relevance, action, quote, check, sourceId }) => [
     `### ${quiet(title)}`,
     '',
-    `${impact}, ${relevance.replaceAll('-', ' ')}. ${quiet(action)}`,
+    `${impact}, ${relevance.replaceAll('-', ' ')}. Model's advice, not checked: ${quiet(action)}`,
     '',
     `> ${quiet(quote)}`,
     '',
