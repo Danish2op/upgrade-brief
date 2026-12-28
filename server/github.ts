@@ -7,6 +7,8 @@ import type { RawRelease } from './releases.ts';
 const API = 'https://api.github.com';
 const TIMEOUT_MS = 10_000;
 const CACHE_MS = 5 * 60_000;
+// Listed notes are kept longer than the list, since a slow model may read for longer than the list stays fresh.
+const LISTED_MS = 30 * 60_000;
 const CACHE_ENTRIES = 300;
 const LISTED_REPOS = 20;
 const PAGE_SIZE = 100;
@@ -33,10 +35,11 @@ const issueSchema = z.object({
   state: z.string(),
   html_url: z.string(),
   body: z.string().nullable(),
+  repository_url: z.string(),
 });
 const searchSchema = z.object({
   total_count: z.number(),
-  items: z.array(issueSchema.extend({ repository_url: z.string() })),
+  items: z.array(issueSchema),
 });
 
 export interface GitHubOptions {
@@ -59,10 +62,15 @@ function failureOf(response: Response, what: string): GitHubError {
     : `GitHub answered ${status} for ${what}.`);
 }
 
-// The words of a search without GitHub's qualifiers, so `repo:other/name` cannot move it to another repository.
+// The words of a search without the marks that give them another meaning. A qualifier needs its colon, so without one
+// `repo:other/name` cannot move the search to another repository, and `TypeError:` still counts as a word.
 export function plainSearchWords(query: string): string {
-  return query.replace(/["()]/g, ' ').split(/\s+/).filter((word) => word && !word.includes(':')).join(' ');
+  return query.split(/[\s"():]+/).map((word) => word.replace(/^-+/, '').replace(/^(?:AND|OR|NOT)$/, (operator) => operator.toLowerCase()))
+    .filter(Boolean).join(' ');
 }
+
+const isOf = (repo: string, { repository_url: url }: { repository_url: string }) => (
+  url.toLowerCase().endsWith(`/repos/${repo}`.toLowerCase()));
 
 export class GitHubReader {
   private readonly token: string | undefined;
@@ -152,7 +160,7 @@ export class GitHubReader {
     if (this.listed.size >= LISTED_REPOS) {
       this.listed.delete(this.listed.keys().next().value!);
     }
-    this.listed.set(repo, { until: this.now() + CACHE_MS, releases });
+    this.listed.set(repo, { until: this.now() + LISTED_MS, releases });
     return { releases, listCut };
   }
 
@@ -166,19 +174,22 @@ export class GitHubReader {
 
   async issue(asked: string, number: number) {
     const repo = await this.publicName(asked);
-    return this.get(`/repos/${repo}/issues/${number}`, issueSchema, `issue #${number} of ${repo}`);
+    const issue = await this.get(`/repos/${repo}/issues/${number}`, issueSchema, `issue #${number} of ${repo}`);
+    // GitHub sends the reader of a transferred issue on to its new repository, which nothing here has checked.
+    if (!isOf(repo, issue)) {
+      throw new GitHubError(`GitHub has no public issue #${number} of ${repo}.`);
+    }
+    return issue;
   }
 
   async searchIssues(asked: string, query: string) {
     const repo = await this.publicName(asked);
     const words = plainSearchWords(query);
     if (!words) {
-      throw new GitHubError('Search with plain words. Qualifiers such as repo: or label: are not accepted.');
+      throw new GitHubError('Search with plain words.');
     }
     const q = encodeURIComponent(`repo:${repo} is:issue ${words}`);
     const found = await this.get(`/search/issues?q=${q}&per_page=${SEARCH_RESULTS}`, searchSchema, 'issue search');
-    const own = `/repos/${repo}`.toLowerCase();
-    return { total: found.total_count,
-      items: found.items.filter((item) => item.repository_url.toLowerCase().endsWith(own)) };
+    return { total: found.total_count, items: found.items.filter((item) => isOf(repo, item)) };
   }
 }

@@ -9,13 +9,17 @@ import { createRateLimit } from './rateLimit.ts';
 
 const REQUESTS_A_MINUTE = 120;
 
-// The address of the socket. A forwarded header is not read, since a client can write anything in it; behind a proxy,
-// read the one header that proxy overwrites.
 const socketAddress = (context: Context) => getConnInfo(context).remote.address ?? 'unknown';
+
+// The address a visitor is counted by. A client can write any header itself, so one is read only when the deployment
+// names the header its proxy overwrites, such as `x-real-ip`. Without it, all visitors behind a proxy share one count.
+export function clientAddress(header = process.env.CLIENT_ADDRESS_HEADER, socket = socketAddress) {
+  return (context: Context): string => (header && context.req.header(header)) || socket(context);
+}
 
 export function createApi(
   github = new GitHubReader({ token: process.env.GITHUB_TOKEN || undefined }),
-  addressOf: (context: Context) => string = socketAddress,
+  addressOf: (context: Context) => string = clientAddress(),
 ): Hono {
   const secondsToWait = createRateLimit(REQUESTS_A_MINUTE);
   const app = new Hono();

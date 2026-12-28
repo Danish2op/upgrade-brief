@@ -28,6 +28,7 @@ export function App({ tools }: { tools: ToolSource }) {
   const query = useRef(initial);
   const { state: releases, load } = useReleases(tools);
   const run = useBriefRun(tools);
+  const [usage, setUsage] = useState('');
   const { reset } = run;
 
   // A brief belongs to its range, so a new list drops it and stops a run that is still reading the old one.
@@ -37,6 +38,16 @@ export function App({ tools }: { tools: ToolSource }) {
     reset();
     void load(next);
   }, [load, reset]);
+  // Another version of the same repository keeps the package that was picked, unless a version names one itself.
+  const submit = useCallback((next: UpgradeQuery) => {
+    const before = query.current;
+    // What the visitor wrote is about one repository, and must not go to a model with another.
+    if (before && before.repo !== next.repo) {
+      setUsage('');
+    }
+    const plain = /^v?\d/.test(next.from) && /^v?\d/.test(next.to);
+    open(plain && before?.repo === next.repo ? { ...next, track: before.track } : next);
+  }, [open]);
   useEffect(() => {
     if (initial) {
       void load(initial);
@@ -53,10 +64,15 @@ export function App({ tools }: { tools: ToolSource }) {
         </p>
       </header>
       <main>
-        <UpgradeForm initial={initial} loading={releases.status === 'loading'} onSubmit={open} />
+        <UpgradeForm initial={initial} loading={releases.status === 'loading'} onSubmit={submit} />
         <div aria-live="polite">
           {releases.status === 'loading' && <p className="note">Loading releases from GitHub…</p>}
         </div>
+        {releases.status === 'idle' && (
+          <p className="note">
+            Or open an example: <a href="?repo=expressjs/express&from=4.22.3&to=5.0.0">Express 4.22.3 to 5.0.0</a>.
+          </p>
+        )}
         {releases.status === 'failed' && <p className="alert" role="alert">{releases.message}</p>}
         {releases.status === 'ready' && (
           <>
@@ -64,10 +80,14 @@ export function App({ tools }: { tools: ToolSource }) {
               range={releases.range}
               onTrack={(track) => query.current && open({ ...query.current, track })}
             />
-            {releases.range.releases.length > 0 && <RunPanel range={releases.range} run={run} />}
-            {run.state.status === 'done' && (
-              <BriefView brief={run.state.brief} coverage={run.state.coverage} range={releases.range} />
+            {releases.range.releases.length > 0 && (
+              <RunPanel range={releases.range} run={run} usage={usage} onUsage={setUsage} />
             )}
+            {run.state.status === 'done' && (
+              <BriefView brief={run.state.brief} coverage={run.state.coverage} range={releases.range} finished />
+            )}
+            {(run.state.status === 'stopped' || run.state.status === 'failed' || run.state.status === 'noBrief')
+              && run.state.draft && <BriefView {...run.state.draft} range={releases.range} finished={false} />}
           </>
         )}
       </main>

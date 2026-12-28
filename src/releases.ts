@@ -21,7 +21,11 @@ export function repoFrom(input: string): string | null {
 }
 
 export async function loadReleases(tools: ToolSource, query: UpgradeQuery, signal: AbortSignal): Promise<ReleaseRange> {
-  const result = await tools.callTool('list_releases', { ...query }, { signal });
+  const result = await tools.callTool('list_releases', { ...query }, { signal }).catch((error: unknown) => {
+    // The MCP client's error for an HTTP failure carries its status.
+    throw (error as { status?: unknown } | null)?.status === 429
+      ? new Error('Too many requests from your address. Try again in a minute.') : error;
+  });
   const text = typeof result === 'string' ? result : '';
   if (isToolError(text)) {
     throw new Error(text.replace(/^Tool error: /, ''));

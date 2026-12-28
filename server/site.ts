@@ -12,7 +12,8 @@ export function serveSite(github?: GitHubReader): void {
     await next();
     context.header('x-content-type-options', 'nosniff');
     context.header('referrer-policy', 'strict-origin-when-cross-origin');
-    context.header('content-security-policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+    // An OpenRouter sign in is kept in this origin's storage, so no script from elsewhere may run here.
+    context.header('content-security-policy', "script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
   });
   app.use('*', serveStatic({ root: './dist/client' }));
   serve({ fetch: app.fetch, port }, () => console.log(`Upgrade Brief on http://localhost:${port}`));

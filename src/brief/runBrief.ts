@@ -1,13 +1,14 @@
 // One run: the visitor's model reads the releases with the page's tools until it hands in a brief the page accepts.
 // The conversation loop and its guards are AI Connect's own. No React here, so the whole run is tested in Node.
 
-import { createChatGuard, runConversation } from '@tensorpass/aiconnect';
+import { createChatGuard, failureCodeOf, runConversation } from '@tensorpass/aiconnect';
 import type { ChatGuard, ProviderSession, ToolCall, ToolSource } from '@tensorpass/aiconnect';
 import type { ReleaseRange } from '../../shared/contract.ts';
 import { BriefTools, SUBMIT } from './briefTools.ts';
-import type { CheckedBrief, Coverage } from './briefTools.ts';
+import type { CheckedBrief, Coverage, Draft } from './briefTools.ts';
 
-// Reading many releases takes more steps than a chat's default of 6. The loop offers no tools on the last one.
+// Reading many releases takes more steps than a chat's default of 6. BriefTools keeps the last ones for handing in, so
+// 11 are left to read, at up to 8 releases each.
 const MAX_STEPS = 16;
 export const MAX_USAGE_LENGTH = 1_000;
 
@@ -27,6 +28,14 @@ function briefGuard(): ChatGuard {
   return { ...createChatGuard(), checkAnswer: () => ({ ok: true }), answerStream: () => ({ add: () => ({ ok: true }) }) };
 }
 
+// The visitor's session, telling the tools of each request it gets.
+function counted(session: ProviderSession, onRequest: () => void): ProviderSession {
+  return { providerId: session.providerId, model: session.model, chat: (request) => {
+    onRequest();
+    return session.chat(request);
+  } };
+}
+
 export type RunResult =
   | { status: 'done'; brief: CheckedBrief; coverage: Coverage }
   // The model ended without a brief the page could accept.
@@ -38,6 +47,8 @@ export interface RunOptions {
   range: ReleaseRange;
   usage: string;
   signal: AbortSignal;
+  // Each brief the model hands in, checked. A run that ends during a repair leaves the last one.
+  onDraft?: (draft: Draft) => void;
   onToolCall?: (call: ToolCall) => void;
   onToolResult?: (call: ToolCall, result: string) => void;
 }
@@ -49,14 +60,14 @@ function questionOf({ repo, track, from, to }: ReleaseRange, usage: string): str
 }
 
 export async function runBrief(options: RunOptions): Promise<RunResult> {
-  const { session, tools: server, range, usage, signal, onToolCall, onToolResult } = options;
+  const { session, tools: server, range, usage, signal, onDraft = () => {}, onToolCall, onToolResult } = options;
   // Once the brief is accepted there is nothing left to ask, so the run ends there. One more request would send the
   // whole conversation again on the visitor's account for a closing sentence no one reads.
   const finished = new AbortController();
-  const tools = new BriefTools(server, range, () => finished.abort());
+  const tools = new BriefTools(server, range, { maxSteps: MAX_STEPS, onDraft, onAccepted: () => finished.abort() });
   try {
     await runConversation({
-      session,
+      session: counted(session, () => tools.nextStep()),
       tools,
       messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: questionOf(range, usage) }],
       guard: briefGuard(),
@@ -66,7 +77,10 @@ export async function runBrief(options: RunOptions): Promise<RunResult> {
       onToolResult,
     });
   } catch (error) {
-    if (!tools.accepted || signal.aborted) {
+    // On the last step no tool is offered, so a model that has only tool calls in mind answers with nothing, which the
+    // loop reports as a cut answer. Here it means that no brief was handed in.
+    const outOfSteps = tools.outOfSteps && failureCodeOf(error) === 'answer_interrupted';
+    if ((!tools.accepted && !outOfSteps) || signal.aborted) {
       throw error;
     }
   }

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import { ConnectButton, useAiConnect } from '@tensorpass/aiconnect-react';
 import type { ReleaseRange } from '../../shared/contract.ts';
@@ -16,8 +15,8 @@ function lineOf({ call }: Activity): string {
   }
 }
 
-function failureOf({ call }: Activity): string {
-  return call.name === 'submit_brief' ? 'sent back for repair' : 'failed';
+function failureOf({ call, reason }: Activity): string {
+  return call.name === 'submit_brief' ? 'sent back for repair' : `failed: ${reason ?? 'no reason given'}`;
 }
 
 function ActivityList({ activity }: { activity: Activity[] }) {
@@ -60,9 +59,16 @@ function Connection() {
   );
 }
 
-export function RunPanel({ range, run }: { range: ReleaseRange; run: ReturnType<typeof useBriefRun> }) {
+interface Props {
+  range: ReleaseRange;
+  run: ReturnType<typeof useBriefRun>;
+  // Kept by the page, so another list does not erase it.
+  usage: string;
+  onUsage: (usage: string) => void;
+}
+
+export function RunPanel({ range, run, usage, onUsage }: Props) {
   const { state: connection } = useAiConnect();
-  const [usage, setUsage] = useState('');
   const { state, start, stop } = run;
   const running = state.status === 'running';
   const canRun = answeringState(connection) !== null;
@@ -72,7 +78,7 @@ export function RunPanel({ range, run }: { range: ReleaseRange; run: ReturnType<
       <Connection />
       <label>
         How you use it (optional)
-        <textarea value={usage} onChange={(event) => setUsage(event.target.value)} rows={3} disabled={running}
+        <textarea value={usage} onChange={(event) => onUsage(event.target.value)} rows={3} disabled={running}
           maxLength={MAX_USAGE_LENGTH}
           placeholder="We validate API responses with z.object().strict() and use z.string().email()." />
       </label>
@@ -88,13 +94,14 @@ export function RunPanel({ range, run }: { range: ReleaseRange; run: ReturnType<
       {state.status !== 'idle' && <ActivityList activity={state.activity} />}
       <div aria-live="polite">
         {running && <p className="note">{state.activity.length === 0 ? 'Waiting for the model…' : 'Working…'}</p>}
-        {state.status === 'stopped' && <p className="note">Stopped. No brief was written.</p>}
+        {state.status === 'stopped' && <p className="note">{state.draft ? 'Stopped. The last draft is below.' : 'Stopped. No brief was written.'}</p>}
         {state.status === 'done' && <p className="visually-hidden">The brief is ready.</p>}
       </div>
       {state.status === 'failed' && <p className="alert" role="alert">{state.message}</p>}
       {state.status === 'noBrief' && (
         <p className="alert" role="alert">
-          The model ended without a brief this page could check. It opened {state.coverage.opened} of{' '}
+          {state.draft ? 'The model gave up before its brief passed the check. The last draft is below.'
+            : 'The model ended without a brief this page could check.'} It opened {state.coverage.opened} of{' '}
           {state.coverage.releases} releases. Try again, or connect a model that handles tools better.
         </p>
       )}

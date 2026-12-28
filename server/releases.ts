@@ -20,14 +20,20 @@ export interface ParsedTag {
 }
 
 // A tag is an optional package name, a separator, an optional `v` and a semantic version: `v1.2.3`,
-// `@tanstack/react-query@5.1.0`, `create-vite@9.0.0`, `core-v2.0.0`, `release/1.2.0`.
-const TAG = /^(?:(?<track>.+?)[@/_-])?v?(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;
+// `@tanstack/react-query@5.1.0`, `create-vite@9.0.0`, `core-v2.0.0`, `release/1.2.0`. `v2.0` reads as 2.0.0.
+// The forms are tried in this order, so `v1.2.3-4.1` is a pre-release and not version 4.1 of a package `v1.2.3`.
+const REST = String.raw`(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
+const TAGS = [
+  new RegExp(String.raw`^v?(?<version>\d+\.\d+\.\d+${REST})$`),
+  new RegExp(String.raw`^(?<track>.+?)[@/_-]v?(?<version>\d+\.\d+\.\d+${REST})$`),
+  new RegExp(String.raw`^(?:(?<track>(?!v?\d).+?)[@/_-])?v?(?<short>\d+\.\d+)(?<rest>${REST})$`),
+];
 // Words that say "a release" and name no package.
 const NO_PACKAGE = new Set(['release', 'releases', 'version', 'v']);
 
 export function parseTag(tag: string): ParsedTag | null {
-  const groups = TAG.exec(tag)?.groups;
-  const version = groups?.version && semver.valid(groups.version);
+  const groups = TAGS.map((form) => form.exec(tag)?.groups).find(Boolean);
+  const version = groups && semver.valid(groups.version ?? `${groups.short}.0${groups.rest}`);
   if (!version) {
     return null;
   }
@@ -39,7 +45,7 @@ export class InvalidRangeError extends Error {}
 
 function parseBound(input: string, label: string): ParsedTag {
   // `5.0` and `5` read as 5.0.0, as people write a version they are on.
-  const parsed = parseTag(input) ?? parseTag(input.replace(/^v?(\d+)$/, '$1.0.0').replace(/^v?(\d+\.\d+)$/, '$1.0'));
+  const parsed = parseTag(input) ?? parseTag(input.replace(/^v?(\d+)$/, '$1.0.0'));
   if (!parsed) {
     throw new InvalidRangeError(`The ${label} version "${input}" is not a semantic version such as 4.2.0.`);
   }
@@ -92,8 +98,13 @@ export function selectRange(raw: RawRelease[], { repo, from, to, track }: RangeQ
   if (ofTrack.length > 0 && !ofTrack.some(({ tag }) => semver.eq(tag.version, upper.version))) {
     warnings.push(`No release is tagged ${upper.version}, so the list ends at the newest one before it.`);
   }
-  if (listCut && !ofTrack.some(({ tag }) => semver.lte(tag.version, lower.version))) {
-    warnings.push('This repository has more releases than were read, so older ones in this range may be missing.');
+  // An old version in the list proves nothing here: it may be a late backport, with the releases between not read.
+  if (listCut) {
+    warnings.push(`Only the newest ${raw.length} releases of this repository were read, so older ones in this range may be missing.`);
+  }
+  const unread = raw.filter((release) => !release.draft && !parseTag(release.tag_name));
+  if (parsed.length > 0 && unread.length > 0) {
+    warnings.push(`${unread.length} release(s) of this repository are left out, since their tag is no version, such as ${unread[0]!.tag_name}.`);
   }
 
   const releases: ReleaseSummary[] = kept

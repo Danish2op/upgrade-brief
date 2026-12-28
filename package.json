@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && vite build --ssr server/main.ts --outDir dist/server",
-    "start": "node dist/server/main.js",
+    "start": "node --env-file-if-exists=.env dist/server/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

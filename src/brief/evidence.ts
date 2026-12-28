@@ -2,7 +2,7 @@
 // record and nothing else, so a source the model names without having opened it proves nothing.
 
 import type { Finding, SourceText } from '../../shared/contract.ts';
-import { containsQuote, MIN_QUOTE_LENGTH, normalize } from './quote.ts';
+import { isTooShort, Notes } from './quote.ts';
 
 interface Source {
   id: string;
@@ -10,9 +10,15 @@ interface Source {
   url: string;
   parts: number;
   read: Map<number, string>;
+  // Prepared at the first check after a part was read.
+  passages?: Notes[];
 }
 
-export type Check = { ok: true; title: string; url: string } | { ok: false; reason: string; url?: string };
+export type Check =
+  // `context` is what the quote stands under in the notes, with the passage itself when the quote leaves part out.
+  | { ok: true; title: string; url: string; context: string[] }
+  // `nearest` is the line the model may have meant, which helps it repair the quote.
+  | { ok: false; reason: string; url?: string; nearest?: string };
 
 export class Evidence {
   private readonly sources = new Map<string, Source>();
@@ -20,14 +26,18 @@ export class Evidence {
   add({ id, title, url, part, parts, text }: SourceText): void {
     const source = this.sources.get(id) ?? { id, title, url, parts, read: new Map<number, string>() };
     source.read.set(part, text);
+    source.passages = undefined;
     this.sources.set(id, source);
   }
 
   // Parts that follow each other are read as one text, so a quote may cross the place where a source was split.
-  private passages({ read }: Source): string[] {
+  private passages(source: Source): Notes[] {
+    if (source.passages) {
+      return source.passages;
+    }
     const passages: string[] = [];
     let previous = Number.NaN;
-    for (const [part, text] of [...read].sort((a, b) => a[0] - b[0])) {
+    for (const [part, text] of [...source.read].sort((a, b) => a[0] - b[0])) {
       if (part === previous + 1) {
         passages[passages.length - 1] += text;
       } else {
@@ -35,20 +45,28 @@ export class Evidence {
       }
       previous = part;
     }
-    return passages;
+    return source.passages = passages.map((text) => new Notes(text));
   }
 
+  // The cited source is looked at first, then the others: a real quote under the wrong id is credited to the source it
+  // is in, which is the one the page links.
   check({ sourceId, quote }: Pick<Finding, 'sourceId' | 'quote'>): Check {
-    const source = this.sources.get(sourceId);
-    if (!source) {
-      return { ok: false, reason: `the source "${sourceId}" was never opened in this run` };
+    const cited = this.sources.get(sourceId);
+    if (isTooShort(quote)) {
+      return { ok: false, reason: 'the quote is too short to prove anything', url: cited?.url };
     }
-    if (normalize(quote).length < MIN_QUOTE_LENGTH) {
-      return { ok: false, reason: 'the quote is too short to prove anything', url: source.url };
+    for (const source of new Set([...(cited ? [cited] : []), ...this.sources.values()])) {
+      for (const passage of this.passages(source)) {
+        const found = passage.find(quote);
+        if (found) {
+          return { ok: true, title: source.title, url: source.url, context: found.context };
+        }
+      }
     }
-    return this.passages(source).some((text) => containsQuote(text, quote))
-      ? { ok: true, title: source.title, url: source.url }
-      : { ok: false, reason: `the quote is not in the text that was read from ${sourceId}`, url: source.url };
+    return cited
+      ? { ok: false, reason: `the quote is not in the text that was read from ${sourceId}`, url: cited.url,
+        nearest: this.passages(cited).map((passage) => passage.nearest(quote)).find(Boolean) }
+      : { ok: false, reason: `the source "${sourceId}" was never opened in this run` };
   }
 
   // Whether every part of the source was read.

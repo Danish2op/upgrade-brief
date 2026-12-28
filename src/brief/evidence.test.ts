@@ -19,3 +19,11 @@ it('joins no parts with one missing between them', () => {
   evidence.add({ ...source, part: 3, text: 'is gone for good.' });
   expect(evidence.check(quote).ok).toBe(false);
 });
+
+it('credits a quote to the opened source it is really in, whatever the finding cites', () => {
+  const evidence = new Evidence();
+  evidence.add({ ...source, part: 1, parts: 1, text: 'Something else entirely.' });
+  evidence.add({ id: 'release:v2', title: 'v2', url: 'https://github.com/a/b/v2', part: 1, parts: 1, text: quote.quote });
+  expect(evidence.check(quote)).toMatchObject({ ok: true, title: 'v2', url: 'https://github.com/a/b/v2' });
+  expect(evidence.check({ ...quote, sourceId: 'v2' })).toMatchObject({ ok: true, title: 'v2' });
+});

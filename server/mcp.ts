@@ -33,12 +33,13 @@ async function answer(work: () => Promise<unknown>) {
 }
 
 function sourcePart(source: Pick<SourceText, 'id' | 'title' | 'url'>, body: string | null, part: number): SourceText {
-  const parts = splitParts(body?.trim() || '(This source has no text.)');
+  const parts = splitParts(body?.trim() ?? '');
   const text = parts[part - 1];
   if (text === undefined) {
     throw new GitHubError(`${source.id} has ${parts.length} part(s), so part ${part} does not exist.`);
   }
-  return { ...source, part, parts: parts.length, text };
+  // Said beside the text, not in it, so that nothing can quote it as the source's own words.
+  return { ...source, part, parts: parts.length, text, ...(!text && { note: 'This source has no text.' }) };
 }
 
 export function createMcpServer(github: GitHubReader): McpServer {

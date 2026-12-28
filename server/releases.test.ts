@@ -19,11 +19,18 @@ describe('parseTag', () => {
     ['create-vite@9.4.2', 'create-vite', '9.4.2'],
     ['@tanstack/react-query@5.108.11', '@tanstack/react-query', '5.108.11'],
     ['core-v2.0.0-rc.1', 'core', '2.0.0-rc.1'],
+    ['v2.0', '', '2.0.0'],
+    ['v2.0.0-20240101.1', '', '2.0.0-20240101.1'],
+    ['v1.2.3-4.1', '', '1.2.3-4.1'],
+    ['v1.0.0+build-1.2', '', '1.0.0'],
+    ['node-18.20-v1.4.0', 'node-18.20', '1.4.0'],
+    ['cli@2.1', 'cli', '2.1.0'],
+    ['v2.0-beta.1', '', '2.0.0-beta.1'],
   ])('%s', (tag, track, version) => {
     expect(parseTag(tag)).toEqual({ track, version });
   });
 
-  it.each(['release-2026-12-27-0749', 'nightly', 'v1.2'])('%s is no semantic version', (tag) => {
+  it.each(['release-2026-12-27-0749', 'nightly', 'v1'])('%s is no semantic version', (tag) => {
     expect(parseTag(tag)).toBeNull();
   });
 });
@@ -62,6 +69,19 @@ describe('selectRange', () => {
     const range = selectRange([release('v2.0.0')], { repo: 'a/b', from: '1.0.0', to: '3.0.0' }, true);
     expect(range.warnings).toHaveLength(2);
     expect(range.warnings.join(' ')).toMatch(/No release is tagged 3\.0\.0.*older ones in this range may be missing/);
+  });
+
+  it('warns of a cut list even when a late backport of an older version is in it', () => {
+    const raw = ['v15.1.0', 'v15.0.0', 'v13.5.9'].map((tag) => release(tag));
+    expect(selectRange(raw, { repo: 'a/b', from: '14.0.0', to: '15.1.0' }, true).warnings)
+      .toEqual([expect.stringContaining('Only the newest 3 releases')]);
+  });
+
+  it('keeps a major release tagged v2.0, and names a tag it cannot read', () => {
+    const raw = ['v2.0.1', 'v2.0', 'nightly', 'v1.9.1'].map((tag) => release(tag));
+    const range = selectRange(raw, { repo: 'a/b', from: '1.9.1', to: '2.0.1' }, false);
+    expect(range.releases.map(({ tag }) => tag)).toEqual(['v2.0.1', 'v2.0']);
+    expect(range.warnings).toEqual([expect.stringMatching(/^1 release\(s\).*such as nightly\.$/)]);
   });
 
   it('refuses a range that goes nowhere and a version it cannot read', () => {

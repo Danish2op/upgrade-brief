@@ -68,6 +68,8 @@ summary { cursor: pointer; }
 .impact.breaking, .impact.security { color: var(--danger); }
 .impact.deprecation { color: var(--warn); }
 blockquote { margin: 0 0 .5rem; padding: .1rem 0 .1rem .9rem; border-left: 3px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.context { border-left: 3px solid var(--warn); padding-left: .9rem; font-size: .9rem; }
+.context p { white-space: pre-wrap; margin-bottom: .25rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (max-width: 34rem) {

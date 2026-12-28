@@ -46,6 +46,7 @@ export const sourceTextSchema = z.object({
   part: z.number(),
   parts: z.number(),
   text: z.string(),
+  note: z.string().optional(),
 });
 export type SourceText = z.infer<typeof sourceTextSchema>;
 
@@ -74,7 +75,8 @@ export type Finding = z.infer<typeof findingSchema>;
 export const briefSchema = z.object({
   summary: z.string().trim().min(1).max(900).describe('Two or three plain sentences.'),
   findings: z.array(findingSchema).max(25),
-  notChecked: z.array(z.string().trim().min(1).max(300)).max(10)
+  // Left out by some models when there is nothing to name.
+  notChecked: z.array(z.string().trim().min(1).max(300)).max(10).default([])
     .describe('What you could not read or confirm. Empty when nothing was left out.'),
 });
 export type Brief = z.infer<typeof briefSchema>;

@@ -3,7 +3,8 @@
 
 import { isToolError, McpToolSource } from '@tensorpass/aiconnect';
 import { describe, expect, it, vi } from 'vitest';
-import { createApi } from './app.ts';
+import type { Context } from 'hono';
+import { clientAddress, createApi } from './app.ts';
 import { GitHubReader, plainSearchWords } from './github.ts';
 
 const MCP_URL = 'http://localhost/api/mcp';
@@ -11,7 +12,8 @@ const MCP_URL = 'http://localhost/api/mcp';
 type Route = (url: URL) => Response | Promise<Response>;
 const release = (tag: string, body: string) => ({ tag_name: tag, name: null, body, published_at: null, draft: false,
   prerelease: false, html_url: `https://github.com/a/b/releases/tag/${tag}` });
-const issue = { number: 7, title: 'Crash', state: 'open', html_url: 'https://github.com/a/b/issues/7', body: null };
+const issue = { number: 7, title: 'Crash', state: 'open', html_url: 'https://github.com/a/b/issues/7', body: null,
+  repository_url: 'https://api.github.com/repos/a/b' };
 
 function setup(routes: Record<string, Route>, token?: string) {
   const github = vi.fn(async (input: string | URL | Request) => {
@@ -93,13 +95,15 @@ describe('the MCP server', () => {
   });
 
   it('keeps a search inside its repository', async () => {
-    expect(plainSearchWords('crash repo:x/y "label:bug" org:z (parse)')).toBe('crash parse');
+    expect(plainSearchWords('crash repo:x/y "label:bug" org:z (parse)')).toBe('crash repo x/y label bug org z parse');
+    expect(plainSearchWords('TypeError: x is not a function')).toBe('TypeError x is not a function');
+    expect(plainSearchWords('a OR b -c')).toBe('a or b c');
     const other = { ...issue, repository_url: 'https://api.github.com/repos/x/y' };
     const own = { ...issue, repository_url: 'https://api.github.com/repos/a/b' };
     const { call, github } = setup({ '/search/issues': () => Response.json({ total_count: 2, items: [other, own] }) });
     const found = JSON.parse(await call('search_issues', { repo: 'a/b', query: 'crash repo:x/y' }));
     expect(found.issues).toHaveLength(1);
-    expect(new URL(String(github.mock.calls[1]![0])).searchParams.get('q')).toBe('repo:a/b is:issue crash');
+    expect(new URL(String(github.mock.calls[1]![0])).searchParams.get('q')).toBe('repo:a/b is:issue crash repo x/y');
   });
 
   it('finds the issues of a renamed repository under its new name', async () => {
@@ -137,7 +141,44 @@ describe('the MCP server', () => {
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } });
     expect((await api.request('/api/mcp')).status).toBe(405);
     expect((await post(`{"x":"${'x'.repeat(20_000)}"}`)).status).toBe(413);
-    const statuses = await Promise.all(Array.from({ length: 125 }, async () => (await post('{}')).status));
+    // Two requests were made above.
+    const statuses = await Promise.all(Array.from({ length: 119 }, async () => (await post('{}')).status));
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
     expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('serves no issue that moved to another repository, which may be private', async () => {
+    const { call } = setup({ '/repos/a/b/issues/7': () => Response.json({ ...issue, body: 'PRIVATE',
+      repository_url: 'https://api.github.com/repos/a/private' }) });
+    expect(await call('read_issue', { repo: 'a/b', number: 7 })).toBe('Tool error: GitHub has no public issue #7 of a/b.');
+  });
+
+  it('says beside the text that a release has no notes, never as its notes', async () => {
+    const { call } = setup({ '/repos/a/b/releases/tags/v1.1.0': () => Response.json(release('v1.1.0', ' ')) });
+    expect(JSON.parse(await call('read_release', { repo: 'a/b', tag: 'v1.1.0' })))
+      .toMatchObject({ text: '', parts: 1, note: 'This source has no text.' });
+  });
+
+  // A slow model reads for longer than the list stays fresh.
+  it('still serves the listed notes of a long run without asking GitHub again', async () => {
+    let now = 0;
+    const github = vi.fn(async (input: string | URL | Request) => Response.json(String(input).includes('/releases')
+      ? [release('v1.1.0', 'the notes')] : { private: false, full_name: 'a/b' }));
+    const reader = new GitHubReader({ fetch: github as typeof fetch, now: () => now });
+    await reader.releases('a/b');
+    now = 20 * 60_000;
+    expect((await reader.release('a/b', 'v1.1.0')).body).toBe('the notes');
+    expect(github.mock.calls.filter(([url]) => String(url).includes('/tags/'))).toHaveLength(0);
+  });
+
+  it('counts visitors by the header the site\'s own proxy sets, when it is told which', () => {
+    const headers = { 'x-real-ip': '203.0.113.7' };
+    const read = (name?: string) => {
+      const context = { req: { header: (asked: string) => headers[asked as 'x-real-ip'] } } as unknown as Context;
+      return clientAddress(name, () => 'socket')(context);
+    };
+    expect(read('x-real-ip')).toBe('203.0.113.7');
+    expect(read()).toBe('socket');
+    expect(read('fly-client-ip')).toBe('socket');
   });
 });
